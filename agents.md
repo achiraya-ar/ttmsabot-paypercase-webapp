@@ -22,9 +22,12 @@
 ### 1. Auth & Guard Agent (The Gatekeeper)
 * **Framework:** Vue Router + Pinia (State Management)
 * **Responsibility:**
-    * สร้างหน้า **Login View** โดยตรวจสอบรหัสผ่านจาก `app_settings` (คอลัมน์ `setting_value`) ใน Supabase
+    * สร้างหน้า **Login View** ด้วย username + password โดยค้นหา `profiles.email` จาก `profiles.username`
+      แล้วตรวจรหัสผ่านด้วย Supabase Auth
+    * ตรวจสิทธิ์ `profiles.can_access_paypercase = true` ก่อนอนุญาตให้เข้าใช้งาน
     * ใช้ **Navigation Guards** (`router.beforeEach`) เพื่อป้องกันการเข้าถึงหน้าจัดการข้อมูลหากไม่ได้ Login
-    * จัดการ Session ล็อกอินให้คงอยู่ตลอดการใช้งานใน Browser tab นั้น
+      และตรวจสิทธิ์ซ้ำจากฐานข้อมูลเมื่อเปิด/รีเฟรชหน้า
+    * จัดการ Session ล็อกอินด้วย Supabase Auth
 
 ### 2. CSV & Ingestion Agent (The Translator)
 * **Framework:** `PapaParse` + Vue 3 Ref API
@@ -83,7 +86,7 @@ create table patient_record (
 ---
 
 ## 🔄 Workflow Summary
-1.  **Login:** พนักงานเข้าสู่ระบบผ่านรหัสใน `app_settings`
+1.  **Login:** พนักงานเข้าสู่ระบบด้วย username/password และต้องมี `can_access_paypercase = true`
 2.  **Import:** ลากไฟล์ CSV จากโปรแกรม **PayPerCase** มาวาง -> ตรวจสอบหน้าจอ Preview -> กดบันทึก (Upsert)
 3.  **Manage:** ดูประวัติการรักษาในหน้าตาราง, ค้นหาด้วย HN/CID, หรือลบข้อมูลที่ผิดพลาด
 4.  **Export:** สิ้นเดือนกดปุ่ม **Export** เพื่อดึงข้อมูลทั้งหมดไปคำนวณเงินหรือสำรองข้อมูล

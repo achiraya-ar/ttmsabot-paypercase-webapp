@@ -61,6 +61,20 @@
 
                     <form class="login__form" novalidate @submit.prevent="handleLogin">
                         <label class="login__field">
+                            <span>ชื่อผู้ใช้</span>
+                            <input
+                                v-model="username"
+                                class="login__input"
+                                type="text"
+                                placeholder="กรอกชื่อผู้ใช้"
+                                autocomplete="username"
+                                autocapitalize="none"
+                                :disabled="isLoading"
+                                @input="errorMessage = ''"
+                            />
+                        </label>
+
+                        <label class="login__field">
                             <span>รหัสผ่าน</span>
                             <span class="login__password">
                                 <input
@@ -162,7 +176,7 @@
                             type="submit"
                             class="login__submit"
                             :class="{ 'is-busy': isLoading }"
-                            :disabled="isLoading || !password.trim()"
+                            :disabled="isLoading || !username.trim() || !password"
                         >
                             <svg
                                 v-if="isLoading"
@@ -215,13 +229,15 @@
 
 <script setup>
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import LogoIcon from "@/components/LogoIcon.vue";
 
+const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
+const username = ref("");
 const password = ref("");
 const showPassword = ref(false);
 const isLoading = ref(false);
@@ -229,15 +245,20 @@ const errorMessage = ref("");
 const year = new Date().getFullYear();
 
 async function handleLogin() {
-    const pw = password.value.trim();
-    if (!pw || isLoading.value) return;
+    const user = username.value.trim();
+    if (!user || !password.value || isLoading.value) return;
 
     isLoading.value = true;
     errorMessage.value = "";
 
     try {
-        await authStore.login(pw);
-        router.push({ name: "import" });
+        await authStore.login(user, password.value);
+        const redirect =
+            typeof route.query.redirect === "string" &&
+            route.query.redirect.startsWith("/")
+                ? route.query.redirect
+                : "/import";
+        await router.push(redirect);
     } catch (err) {
         errorMessage.value = err.message;
         password.value = "";

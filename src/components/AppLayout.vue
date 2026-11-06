@@ -32,6 +32,17 @@
             </nav>
 
             <div class="top-bar__right">
+                <div v-if="authStore.profile" class="top-bar__user">
+                    <span class="top-bar__avatar">{{ initials }}</span>
+                    <span class="top-bar__user-meta">
+                        <span class="top-bar__user-name">{{
+                            authStore.displayName
+                        }}</span>
+                        <span class="top-bar__user-role">{{
+                            authStore.profile.role || "ผู้ใช้งาน"
+                        }}</span>
+                    </span>
+                </div>
                 <button
                     type="button"
                     class="top-bar__logout"
@@ -63,6 +74,7 @@
 </template>
 
 <script setup>
+import { computed } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import LogoIcon from "./LogoIcon.vue";
@@ -71,12 +83,20 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
+const initials = computed(() => {
+    const name = authStore.displayName.trim();
+    if (!name) return "?";
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0].charAt(0)}${parts[1].charAt(0)}`.toUpperCase();
+});
+
 function isActive(path) {
     return route.path === path || route.path.startsWith(path + "/");
 }
 
 async function handleLogout() {
-    authStore.logout();
+    await authStore.logout();
     await router.push({ name: "login" });
 }
 
@@ -262,6 +282,54 @@ const navItems = [
     margin-left: auto;
 }
 
+.top-bar__user {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px 4px 4px;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    background: var(--bg-surface-soft);
+}
+
+.top-bar__avatar {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--primary);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.top-bar__user-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 150px;
+    line-height: 1.2;
+}
+
+.top-bar__user-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.top-bar__user-role {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9px;
+    color: var(--text-gray);
+}
+
 .top-bar__logout {
     display: grid;
     place-items: center;
@@ -337,6 +405,14 @@ const navItems = [
 @media (max-width: 640px) {
     .top-bar__sub {
         display: none;
+    }
+
+    .top-bar__user-meta {
+        display: none;
+    }
+
+    .top-bar__user {
+        padding: 3px;
     }
 
     .nav-pill {

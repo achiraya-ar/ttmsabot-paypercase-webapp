@@ -1,53 +1,127 @@
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
 import { supabase } from '../lib/supabase'
 
+const PROFILE_COLUMNS =
+  'id, username, full_name, role, email, can_access_paypercase'
+
+function translateAuthError(message) {
+  if (message === 'Invalid login credentials') {
+    return 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
+  }
+  if (message.includes('Email not confirmed')) {
+    return 'อีเมลนี้ยังไม่ได้รับการยืนยัน กรุณาติดต่อผู้ดูแลระบบ'
+  }
+  if (message.includes('Too many requests')) {
+    return 'พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอสักครู่'
+  }
+  return message
+}
+
 export const useAuthStore = defineStore('auth', () => {
-  const isAuthenticated = ref(sessionStorage.getItem('isAuthenticated') === 'true')
+  const profile = ref(null)
+  const initialized = ref(false)
+  const isLoading = ref(false)
 
-  async function login(password) {
+  const isAuthenticated = computed(() => !!profile.value)
+  const displayName = computed(() => profile.value?.full_name ?? '')
+
+  async function findProfileByUsername(username) {
     const { data, error } = await supabase
-      .from('app_settings')
-      .select('setting_value')
-      .eq('setting_name', 'login_password')
-      .limit(1)
+      .from('profiles')
+      .select(PROFILE_COLUMNS)
+      .eq('username', username.trim())
+      .maybeSingle()
 
-    if (error) {
-      console.error('Supabase login error:', error)
-
-      if (error.code === 'PGRST205') {
-        throw new Error(
-          'ไม่พบตาราง app_settings ในฐานข้อมูลที่เชื่อมต่อ กรุณาตรวจสอบค่า VITE_SUPABASE_URL ในไฟล์ .env',
-        )
-      }
-      if (error.code === '401' || error.code === '42501') {
-        throw new Error(
-          'ไม่มีสิทธิ์อ่านตาราง app_settings กรุณาตรวจสอบ RLS Policy ของ Supabase',
-        )
-      }
-      throw new Error('ไม่สามารถเชื่อมต่อกับระบบได้ กรุณาตรวจสอบการเชื่อมต่อ')
-    }
-
-    const setting = data?.[0]
-    if (!setting) {
-      throw new Error('ไม่พบการตั้งค่ารหัสผ่านในระบบ')
-    }
-
-    const storedPassword = String(setting.setting_value ?? '').trim()
-    const enteredPassword = String(password ?? '').trim()
-
-    if (storedPassword !== enteredPassword) {
-      throw new Error('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง')
-    }
-
-    isAuthenticated.value = true
-    sessionStorage.setItem('isAuthenticated', 'true')
+    if (error) throw error
+    return data
   }
 
-  function logout() {
-    isAuthenticated.value = false
-    sessionStorage.removeItem('isAuthenticated')
+  async function login(username, password) {
+    isLoading.value = true
+    try {
+      const profileData = await findProfileByUsername(username)
+      if (!profileData) {
+        throw new Error('ไม่พบชื่อผู้ใช้นี้ในระบบ')
+      }
+
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: profileData.email,
+        password,
+      })
+
+      if (error) throw new Error(translateAuthError(error.message))
+      if (!data.user) throw new Error('ไม่สามารถเข้าสู่ระบบได้')
+
+      if (!profileData.can_access_paypercase) {
+        await supabase.auth.signOut().catch(() => undefined)
+        throw new Error('บัญชีนี้ไม่มีสิทธิ์เข้าถึงระบบค่าตอบแทน')
+      }
+
+      profile.value = profileData
+      initialized.value = true
+    } finally {
+      isLoading.value = false
+    }
   }
 
-  return { isAuthenticated, login, logout }
+  async function restore() {
+    if (initialized.value) return
+
+    isLoading.value = true
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+
+      if (!session) {
+        profile.value = null
+        return
+      }
+
+      const { data, error } = await supabase
+        .from('profiles')
+        .select(PROFILE_COLUMNS)
+        .eq('id', session.user.id)
+        .maybeSingle()
+
+      if (error) throw error
+
+      if (!data?.can_access_paypercase) {
+        await supabase.auth.signOut().catch(() => undefined)
+        profile.value = null
+        return
+      }
+
+      profile.value = data
+    } catch (err) {
+      console.error('Cannot restore PayPerCase session:', err)
+      await supabase.auth.signOut().catch(() => undefined)
+      profile.value = null
+    } finally {
+      initialized.value = true
+      isLoading.value = false
+    }
+  }
+
+  async function logout() {
+    try {
+      await supabase.auth.signOut()
+    } catch (err) {
+      console.error('Cannot sign out:', err)
+    } finally {
+      profile.value = null
+    }
+  }
+
+  return {
+    profile,
+    initialized,
+    isLoading,
+    isAuthenticated,
+    displayName,
+    login,
+    restore,
+    logout,
+  }
 })

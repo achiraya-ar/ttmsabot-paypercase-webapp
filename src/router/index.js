@@ -42,14 +42,19 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   // useAuthStore() is safe to call here because by the time any navigation
   // fires, createPinia() has already been installed in main.js
   const authStore = useAuthStore()
+
+  if (!authStore.initialized) {
+    await authStore.restore()
+  }
+
   const requiresAuth = to.matched.some((record) => record.meta.requiresAuth)
 
   if (requiresAuth && !authStore.isAuthenticated) {
-    next({ name: 'login' })
+    next({ name: 'login', query: { redirect: to.fullPath } })
   } else if (to.name === 'login' && authStore.isAuthenticated) {
     next({ name: 'import' })
   } else {
